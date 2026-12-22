@@ -560,9 +560,30 @@ void process_plane(const Config &cfg, PlaneInputs &in, PlaneResult &out)
 
     if (cfg.subtract_mean)
     {
-      band_mean(in.mean_image, bands, npix, dscratch);
-      for (size_t i = 0; i < npix; ++i)
-        plane[i] -= static_cast<float>(dscratch[i]);
+      if (single)
+      {
+        const float *m = in.mean_image.plane(bands[0]);
+        for (size_t i = 0; i < npix; ++i)
+          plane[i] -= m[i];
+      }
+      else
+      {
+        // The time means are combined with the plane's own weights, as the plane is: a plain average leaves a
+        // steady source whose spectrum isn't flat with a constant offset in every plane.
+        fscratch.resize(npix);
+        for (size_t k = 0; k < bands.size(); ++k)
+        {
+          const float *m = in.mean_image.plane(bands[k]);
+          if (!k)
+            for (size_t i = 0; i < npix; ++i)
+              fscratch[i] = m[i] * ww[k];
+          else
+            for (size_t i = 0; i < npix; ++i)
+              fscratch[i] += m[i] * ww[k];
+        }
+        for (size_t i = 0; i < npix; ++i)
+          plane[i] -= fscratch[i] / sumww;
+      }
       if (single) // plane_img is a view of the cube there
         std::copy(plane.begin(), plane.end(), single_chan);
     }
